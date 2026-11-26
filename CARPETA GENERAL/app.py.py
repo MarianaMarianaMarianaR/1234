@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import os
@@ -11,6 +10,7 @@ st.set_page_config(
     layout="wide"
 )
 
+
 def normalizar(texto):
     texto = str(texto).lower().strip()
     texto = unicodedata.normalize("NFD", texto)
@@ -19,81 +19,101 @@ def normalizar(texto):
         if unicodedata.category(c) != "Mn"
     )
 
+
 def cargar_datos():
-    archivos = [
+    # Buscar los archivos junto a este script, sin depender del directorio
+    # desde el que se haya iniciado Streamlit.
+    carpeta_script = os.path.dirname(os.path.abspath(__file__))
+    nombres_archivo = [
         "Base_de_datos(2).csv",
         "Base_de_datos.csv",
         "Base de datos 2(1).xlsx",
         "Base de datos 2.xlsx"
     ]
 
-    for archivo in archivos:
-        if os.path.exists(archivo):
-            try:
-                if archivo.endswith(".csv"):
-                    datos = pd.read_csv(
-                        archivo,
-                        header=1,
-                        encoding="utf-8-sig"
-                    )
-                else:
-                    datos = pd.read_excel(
-                        archivo,
-                        header=1
-                    )
+    errores_lectura = []
 
-                datos.columns = [
-                    str(c).strip()
-                    for c in datos.columns
-                ]
+    for nombre_archivo in nombres_archivo:
+        archivo = os.path.join(carpeta_script, nombre_archivo)
 
-                datos = datos.loc[
-                    :,
-                    ~datos.columns.str.contains("^Unnamed")
-                ]
+        if not os.path.exists(archivo):
+            continue
 
-                columnas = {
-                    normalizar(c): c
-                    for c in datos.columns
-                }
-
-                requeridas = [
-                    "grupo",
-                    "receta",
-                    "ingredientes",
-                    "proceso",
-                    "fecha"
-                ]
-
-                if not all(c in columnas for c in requeridas):
-                    continue
-
-                datos = datos.rename(columns={
-                    columnas["grupo"]: "Grupo",
-                    columnas["receta"]: "Receta",
-                    columnas["ingredientes"]: "Ingredientes",
-                    columnas["proceso"]: "Proceso",
-                    columnas["fecha"]: "Fecha"
-                })
-
-                datos = datos.dropna(subset=["Receta"])
-
-                datos["Fecha"] = pd.to_datetime(
-                    datos["Fecha"],
-                    errors="coerce"
+        try:
+            if archivo.lower().endswith(".csv"):
+                datos = pd.read_csv(
+                    archivo,
+                    header=1,
+                    encoding="utf-8-sig"
+                )
+            else:
+                datos = pd.read_excel(
+                    archivo,
+                    header=1
                 )
 
-                return datos
+            datos.columns = [
+                str(c).strip()
+                for c in datos.columns
+            ]
 
-            except Exception:
+            datos = datos.loc[
+                :,
+                ~datos.columns.str.contains("^Unnamed", case=False, regex=True)
+            ]
+
+            columnas = {
+                normalizar(c): c
+                for c in datos.columns
+            }
+
+            requeridas = [
+                "grupo",
+                "receta",
+                "ingredientes",
+                "proceso",
+                "fecha"
+            ]
+
+            if not all(c in columnas for c in requeridas):
+                errores_lectura.append(
+                    f"{nombre_archivo}: faltan columnas requeridas. "
+                    f"Columnas encontradas: {list(datos.columns)}"
+                )
                 continue
 
-    st.error("No se pudo encontrar o leer la base de datos.")
+            datos = datos.rename(columns={
+                columnas["grupo"]: "Grupo",
+                columnas["receta"]: "Receta",
+                columnas["ingredientes"]: "Ingredientes",
+                columnas["proceso"]: "Proceso",
+                columnas["fecha"]: "Fecha"
+            })
+
+            datos = datos.dropna(subset=["Receta"])
+            datos["Fecha"] = pd.to_datetime(
+                datos["Fecha"],
+                errors="coerce"
+            )
+
+            return datos
+
+        except Exception as error:
+            errores_lectura.append(f"{nombre_archivo}: {error}")
+
+    st.error(
+        "No se pudo encontrar o leer la base de datos. "
+        f"Archivos buscados en: {carpeta_script}"
+    )
+    if errores_lectura:
+        with st.expander("Detalles del problema"):
+            for error in errores_lectura:
+                st.write(f"- {error}")
     st.stop()
 
 
 procedimientos = {
-    "reses saludables": [
+    "fresas saludables": [
         "Prepara todos los ingredientes.",
         "Tritura los dátiles hasta obtener una pasta.",
         "Agrega la crema de cacahuate y mezcla.",
@@ -206,6 +226,7 @@ def preparar_datos():
                 [datos, receta.to_frame().T],
                 ignore_index=True
             )
+            nombres.append(normalizar(receta["Receta"]))
 
     datos = datos.drop_duplicates(
         subset=["Receta"],
@@ -238,7 +259,7 @@ def categoria(nombre):
         return "Comida"
 
     if any(x in nombre for x in [
-        "chocolate", "brownie", "boniato", "reses"
+        "chocolate", "brownie", "boniato", "fresas saludables"
     ]):
         return "Postre"
 
@@ -249,7 +270,7 @@ def descripcion(nombre):
     nombre = normalizar(nombre)
 
     descripciones = {
-        "reses saludables": "Pequeños bocados dulces con chocolate, dátiles y crema de cacahuate.",
+        "fresas saludables": "Pequeños bocados dulces con chocolate, dátiles y crema de cacahuate.",
         "rice cakes dulces": "Una opción crujiente acompañada de diferentes toppings.",
         "volcan de chocolate": "Un postre de chocolate con un centro suave.",
         "sopa de tomate": "Una preparación caliente de tomate con cebolla, ajo y romero.",
@@ -342,24 +363,18 @@ st.write(f"**{len(filtradas)} recetas disponibles**")
 
 
 for inicio in range(0, len(filtradas), 4):
-
     columnas = st.columns(4)
-
     grupo = filtradas.iloc[inicio:inicio + 4]
 
     for posicion, (_, receta) in enumerate(grupo.iterrows()):
-
         with columnas[posicion]:
-
             with st.container(border=True):
-
                 st.caption(
                     receta["Categoria"].upper()
                     + (" · POPULAR" if receta["Popular"] else "")
                 )
 
                 st.subheader(receta["Receta"])
-
                 st.write(receta["Descripcion"])
 
                 if st.button(
@@ -371,21 +386,17 @@ for inicio in range(0, len(filtradas), 4):
 
 
 if st.session_state.seleccionada is not None:
-
     seleccion = datos[
         datos["Receta"] == st.session_state.seleccionada
     ]
 
     if not seleccion.empty:
-
         receta = seleccion.iloc[0]
 
         st.divider()
 
         with st.container(border=True):
-
             st.title(receta["Receta"])
-
             st.write(receta["Descripcion"])
 
             if pd.notna(receta["Fecha"]):
@@ -396,9 +407,7 @@ if st.session_state.seleccionada is not None:
             ingredientes_col, proceso_col = st.columns(2)
 
             with ingredientes_col:
-
                 st.subheader("Ingredientes")
-
                 ingredientes = re.split(
                     r",|;|\n",
                     str(receta["Ingredientes"])
@@ -409,9 +418,7 @@ if st.session_state.seleccionada is not None:
                         st.write("- " + ingrediente.strip())
 
             with proceso_col:
-
                 st.subheader("Preparación")
-
                 pasos = procedimientos.get(
                     normalizar(receta["Receta"]),
                     [
@@ -479,37 +486,29 @@ with col_mes:
 
 
 if st.button("Buscar recetas por fecha"):
-
     resultados = datos[
         (datos["Fecha"].dt.year == anio) &
         (datos["Fecha"].dt.month == mes)
     ]
 
     st.divider()
-
     st.subheader(
         f"Resultados de {meses[mes]} de {anio}"
     )
 
     if resultados.empty:
-
         st.warning(
             "No se encontraron recetas para esta fecha. "
             "Intenta seleccionar otro mes o año."
         )
-
     else:
-
         st.success(
             f"Se encontraron {len(resultados)} recetas."
         )
 
         for _, receta in resultados.iterrows():
-
             with st.expander(receta["Receta"]):
-
                 st.write(receta["Descripcion"])
-
                 st.markdown("**Ingredientes**")
 
                 for ingrediente in re.split(
@@ -520,7 +519,6 @@ if st.button("Buscar recetas por fecha"):
                         st.write("- " + ingrediente.strip())
 
                 st.markdown("**Preparación**")
-
                 pasos = procedimientos.get(
                     normalizar(receta["Receta"]),
                     [
